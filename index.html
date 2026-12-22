@@ -314,6 +314,43 @@
     <div id="list"></div>
   </section>
 
+  <!-- COLD MUTUALS (no interaction) -->
+  <section id="coldCard" class="card hidden">
+    <h2>Mutuals you never interact with</h2>
+    <p class="small" id="coldIntro">These people <b>follow you back</b>, but you've <b>never liked or commented on</b> their posts or reels in the window below. Instagram's download only records <i>your</i> likes and comments — not who likes or comments on <i>yours</i> — so this is based on your activity toward them.</p>
+
+    <div class="controls" style="margin-top:12px">
+      <label class="small" for="coldWindow" style="align-self:center">No interaction in the last</label>
+      <select class="sort" id="coldWindow" aria-label="Interaction window">
+        <option value="1">1 month</option>
+        <option value="2">2 months</option>
+        <option value="3">3 months</option>
+        <option value="all">All time (never)</option>
+      </select>
+    </div>
+
+    <div id="coldNote" class="note hidden" style="margin-top:12px"></div>
+
+    <div id="coldStatsWrap">
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><div class="n" id="cMutual">0</div><div class="l">Mutuals</div></div>
+        <div class="stat hi"><div class="n" id="cCold">0</div><div class="l">No interaction</div></div>
+      </div>
+
+      <div class="progline"><span>Unfollowed</span><span id="coldProgTxt">0 / 0 done</span></div>
+      <div class="bar"><i id="coldProgBar"></i></div>
+
+      <div class="btns" style="margin-top:14px">
+        <button class="btn secondary" id="coldDlHtml" type="button">Download list (HTML)</button>
+        <button class="btn secondary" id="coldDlCsv" type="button">CSV</button>
+        <button class="btn secondary" id="coldDlTxt" type="button">TXT</button>
+      </div>
+
+      <input class="search" id="coldSearch" type="search" placeholder="Search a username…" style="margin-top:12px;width:100%">
+      <div id="coldList" style="margin-top:6px"></div>
+    </div>
+  </section>
+
   <footer>
     <div class="sitelinks">
       <div class="col">
@@ -355,6 +392,7 @@ const SHARE_URL = "https://arbaazkhan03.github.io/instagram-unfollow-checker/";
 const LS_KEY = "wdfb_progress_v1";
 const LS_KEEP = "wdfb_keep_v1";
 const LS_THEME = "wdfb_theme_v1";
+const LS_COLD_DONE = "wdfb_cold_done_v1";
 
 const $ = id => document.getElementById(id);
 
@@ -369,15 +407,25 @@ let mutualsCount = 0;
 let fansList = [];
 let ioObserver = null;
 
+// "Mutuals you never interact with" feature
+let mutualsList = [];             // usernames who follow you back AND you follow
+let engageTs = {};                // lowercased username -> latest like/comment timestamp (seconds)
+let hasEngagementData = false;    // did the upload actually contain likes/comments files?
+let coldNames = [];               // current computed cold list (after window + sort)
+let coldDone = new Set();         // usernames marked unfollowed in the cold list
+let coldWindow = "1";             // "1" | "2" | "3" | "all"
+
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /* ---------- storage ---------- */
 function loadSets(){
   try{ done = new Set(JSON.parse(localStorage.getItem(LS_KEY) || "[]")); }catch{ done = new Set(); }
   try{ kept = new Set(JSON.parse(localStorage.getItem(LS_KEEP) || "[]")); }catch{ kept = new Set(); }
+  try{ coldDone = new Set(JSON.parse(localStorage.getItem(LS_COLD_DONE) || "[]")); }catch{ coldDone = new Set(); }
 }
 function saveDone(){ if(demoMode) return; localStorage.setItem(LS_KEY, JSON.stringify([...done])); }
 function saveKept(){ if(demoMode) return; localStorage.setItem(LS_KEEP, JSON.stringify([...kept])); }
+function saveColdDone(){ if(demoMode) return; localStorage.setItem(LS_COLD_DONE, JSON.stringify([...coldDone])); }
 
 /* ---------- theme ---------- */
 function applyTheme(t){
@@ -432,6 +480,54 @@ function parseFollowingWithTs(obj){
   return { set, ts };
 }
 
+/* ---------- engagement parsing (your outbound likes + comments) ---------- */
+function bumpEngage(name, t){
+  const k = String(name || "").trim().toLowerCase();
+  if(!k) return;
+  const v = t || 1;                              // 1 = "engaged, but no usable timestamp"
+  if(!engageTs[k] || v > engageTs[k]) engageTs[k] = v;
+}
+// liked_posts.json / liked_comments.json: entries carry the owner's username in `title`
+function addLikeEngagement(obj){
+  if(!obj) return;
+  const arr = Array.isArray(obj) ? obj : (obj.likes_media_likes || obj.likes_comment_likes || []);
+  if(!Array.isArray(arr)) return;
+  for(const e of arr){
+    const name = e.title || "";
+    let t = 0;
+    for(const item of (e.string_list_data || [])){ if(item.timestamp && item.timestamp > t) t = item.timestamp; }
+    if(name) bumpEngage(name, t);
+  }
+}
+// post_comments_*.json / reels_comments.json: owner + time live in string_map_data
+function addCommentEngagement(obj){
+  if(!obj) return;
+  const arr = Array.isArray(obj) ? obj : (obj.comments_media_comments || obj.comments_reels_comments || []);
+  if(!Array.isArray(arr)) return;
+  for(const e of arr){
+    const smd = e.string_map_data || {};
+    let name = "", t = 0;
+    for(const key in smd){
+      const kl = key.toLowerCase(), val = smd[key] || {};
+      if(kl.includes("owner") && val.value) name = val.value;
+      if(kl.includes("time") && val.timestamp) t = val.timestamp;
+    }
+    if(name) bumpEngage(name, t);
+  }
+}
+function engAt(username){ return engageTs[String(username).toLowerCase()] || 0; }
+function relTime(t){
+  if(!t) return "never";
+  const dateStr = new Date(t*1000).toISOString().slice(0,10);
+  const days = Math.floor(Date.now()/1000/86400 - t/86400);
+  if(days <= 0) return `today (${dateStr})`;
+  if(days < 30) return `${days} day${days===1?"":"s"} ago (${dateStr})`;
+  const months = Math.floor(days/30);
+  if(months < 12) return `${months} month${months===1?"":"s"} ago (${dateStr})`;
+  const years = Math.floor(days/365);
+  return `${years} year${years===1?"":"s"} ago (${dateStr})`;
+}
+
 /* ---------- ingest ---------- */
 async function handleFiles(fileList){
   clearErr();
@@ -448,6 +544,8 @@ async function handleFiles(fileList){
 
   let followingObj = null;
   const followerObjs = [];
+  const likeObjs = [];
+  const commentObjs = [];
 
   try{
     for(const f of files){
@@ -456,12 +554,17 @@ async function handleFiles(fileList){
         const fromZip = await readZip(f);
         if(fromZip.following) followingObj = fromZip.following;
         followerObjs.push(...fromZip.followers);
+        likeObjs.push(...fromZip.likes);
+        commentObjs.push(...fromZip.comments);
       } else if(lower.endsWith(".json")){
         let obj;
         try{ obj = JSON.parse(await f.text()); }
         catch{ showErr("Couldn't read <b>"+esc(f.name)+"</b> — it doesn't look like valid JSON. Make sure you chose JSON format when downloading."); return; }
         if(/following/i.test(lower) || obj.relationships_following) followingObj = obj;
-        else if(/followers/i.test(lower) || obj.relationships_followers || Array.isArray(obj)) followerObjs.push(obj);
+        else if(obj.likes_media_likes || obj.likes_comment_likes || /liked_posts|liked_comments/i.test(lower)) likeObjs.push(obj);
+        else if(obj.comments_media_comments || obj.comments_reels_comments || /post_comments|reels_comments/i.test(lower)) commentObjs.push(obj);
+        else if(/followers/i.test(lower) || obj.relationships_followers) followerObjs.push(obj);
+        else if(Array.isArray(obj)){ if(/comment/i.test(lower)) commentObjs.push(obj); else followerObjs.push(obj); }
         else followerObjs.push(obj);
       }
     }
@@ -489,19 +592,23 @@ async function handleFiles(fileList){
   for(const o of followerObjs) for(const n of usernamesFromEntries(followerEntries(o))) followers.add(n);
 
   allNotBack = [...following].filter(n => !followers.has(n));
-  mutualsCount = [...following].filter(n => followers.has(n)).length;
+  mutualsList = [...following].filter(n => followers.has(n));
+  mutualsCount = mutualsList.length;
   fansList = [...followers].filter(n => !following.has(n)).sort((a,b)=>a.localeCompare(b));
+
+  // build your outbound engagement map from likes + comments (if present)
+  engageTs = {};
+  hasEngagementData = (likeObjs.length + commentObjs.length) > 0;
+  for(const o of likeObjs) addLikeEngagement(o);
+  for(const o of commentObjs) addCommentEngagement(o);
 
   $("sFollowing").textContent = following.size;
   $("sFollowers").textContent = followers.size;
 
-  if(allNotBack.length === 0){
-    showErr("Good news — everyone you follow follows you back. Nothing to unfollow. 🎉");
-    return;
-  }
   loadSets();
   buildBotAnalysis(followingObj);
   render();
+  if(allNotBack.length === 0) toast("Everyone you follow follows you back 🎉");
 }
 
 async function readZip(file){
@@ -510,16 +617,21 @@ async function readZip(file){
     catch{ throw new Error("Couldn't load the zip reader. Try adding the JSON files (following.json + followers_1.json) directly instead of the .zip."); }
   }
   const zip = await JSZip.loadAsync(file);
-  const res = { following:null, followers:[] };
+  const res = { following:null, followers:[], likes:[], comments:[] };
   const jobs = [];
+  const safeParse = (t)=>{ try{ return JSON.parse(t); }catch{ return null; } };
   zip.forEach((path, entry)=>{
     if(entry.dir) return;
     const p = path.toLowerCase();
     if(!p.endsWith(".json")) return;
     if(p.includes("followers_and_following/following") || /\/following\.json$/.test(p) || p.endsWith("following.json")){
-      jobs.push(entry.async("string").then(t=>{ res.following = JSON.parse(t); }));
+      jobs.push(entry.async("string").then(t=>{ res.following = safeParse(t); }));
     } else if(/followers_?\d*\.json$/.test(p) || p.includes("followers_and_following/followers")){
-      jobs.push(entry.async("string").then(t=>{ res.followers.push(JSON.parse(t)); }));
+      jobs.push(entry.async("string").then(t=>{ const o = safeParse(t); if(o) res.followers.push(o); }));
+    } else if(p.includes("liked_posts") || p.includes("liked_comments")){
+      jobs.push(entry.async("string").then(t=>{ const o = safeParse(t); if(o) res.likes.push(o); }));
+    } else if(p.includes("post_comments") || p.includes("reels_comments")){
+      jobs.push(entry.async("string").then(t=>{ const o = safeParse(t); if(o) res.comments.push(o); }));
     }
   });
   await Promise.all(jobs);
@@ -667,6 +779,8 @@ function render(){
   updateProgress();
   buildList("");
   $("search").value = "";
+  if(mutualsList.length > 0){ $("coldCard").classList.remove("hidden"); renderCold(); }
+  else $("coldCard").classList.add("hidden");
   window.scrollTo({top:0, behavior:"smooth"});
 }
 
@@ -694,7 +808,13 @@ function buildList(filter){
     const rows = names.slice(i, i+BATCH).filter(n => !f || n.toLowerCase().includes(f));
     if(rows.length) days.push({ dayNum: i/BATCH + 1, rows });
   }
-  if(days.length === 0){ host.innerHTML = '<p class="small">No matches.</p>'; return; }
+  if(days.length === 0){
+    const noFilter = !(filter||"").trim();
+    host.innerHTML = (noFilter && names.length === 0)
+      ? '<p class="small">🎉 Everyone you follow follows you back — no one to unfollow here. Scroll down for <b>mutuals you never interact with</b>.</p>'
+      : '<p class="small">No matches.</p>';
+    return;
+  }
 
   // lazy render: show a few day-sections now, load more as the user scrolls
   let rendered = 0;
@@ -843,6 +963,142 @@ function buildCsv(){
   return out;
 }
 
+/* ---------- "mutuals you never interact with" ---------- */
+function computeCold(){
+  const now = Math.floor(Date.now()/1000);
+  const cutoff = coldWindow === "all" ? null : now - parseInt(coldWindow,10)*30*24*3600;
+  coldNames = mutualsList.filter(u=>{
+    const t = engAt(u);
+    return cutoff === null ? t === 0 : t < cutoff;   // "all" = never engaged; else = not within window
+  });
+  coldNames.sort((a,b)=>{
+    const ta = engAt(a), tb = engAt(b);
+    if(ta !== tb) return ta - tb;                     // least-recently-engaged (never) first
+    return a.localeCompare(b);
+  });
+}
+
+function renderCold(){
+  $("cMutual").textContent = mutualsList.length;
+  if(!hasEngagementData){
+    $("coldNote").classList.remove("hidden");
+    $("coldNote").innerHTML = "I couldn't find your <b>likes</b> or <b>comments</b> in what you added, so I can't tell who you interact with. Re-download your Instagram data with <b>Likes</b> and <b>Comments</b> included — easiest is to add the whole <b>.zip</b> — then load it here again.";
+    $("coldStatsWrap").classList.add("hidden");
+    return;
+  }
+  $("coldNote").classList.add("hidden");
+  $("coldStatsWrap").classList.remove("hidden");
+  computeCold();
+  $("cCold").textContent = coldNames.length;
+  updateColdProgress();
+  buildColdList($("coldSearch").value || "");
+}
+
+function updateColdProgress(){
+  const total = coldNames.length;
+  const d = coldNames.filter(n=>coldDone.has(n)).length;
+  $("coldProgTxt").textContent = `${d} / ${total} done`;
+  $("coldProgBar").style.width = total ? (100*d/total).toFixed(1)+"%" : "0%";
+}
+
+function coldRowEl(n, chunk, sec){
+  const row = document.createElement("div");
+  row.className = "row" + (coldDone.has(n) ? " done" : "");
+
+  const cb = document.createElement("input");
+  cb.type = "checkbox"; cb.checked = coldDone.has(n); cb.title = "Mark as unfollowed";
+  cb.addEventListener("change", ()=>{
+    if(cb.checked) coldDone.add(n); else coldDone.delete(n);
+    row.classList.toggle("done", cb.checked);
+    saveColdDone(); updateColdProgress();
+    const c = sec.querySelector(".c");
+    if(c) c.textContent = `${chunk.filter(x=>coldDone.has(x)).length}/${chunk.length} done`;
+  });
+
+  const main = document.createElement("div");
+  main.style.cssText = "flex:1;min-width:0";
+  const a = document.createElement("a");
+  a.className = "name"; a.href = igUrl(n); a.target = "_blank"; a.rel = "noopener"; a.textContent = n;
+  a.style.display = "block";
+  const meta = document.createElement("div");
+  meta.className = "small";
+  const t = engAt(n);
+  meta.textContent = t ? ("you last interacted " + relTime(t)) : "you've never liked or commented on them";
+  main.append(a, meta);
+
+  const open = document.createElement("a");
+  open.className = "iconbtn"; open.textContent = "Open ↗";
+  open.title = isMobile ? "Open in Instagram app" : "Open profile";
+  open.href = isMobile ? igAppUrl(n) : igUrl(n);
+  if(!isMobile){ open.target = "_blank"; open.rel = "noopener"; }
+
+  row.append(cb, main, open);
+  return row;
+}
+
+function buildColdList(filter){
+  const host = $("coldList");
+  host.innerHTML = "";
+  const f = (filter||"").trim().toLowerCase();
+  if(coldNames.length === 0){
+    host.innerHTML = '<p class="small" style="margin-top:10px">🎉 You interact with every mutual in this window. Nothing to clean up — try a shorter window above.</p>';
+    return;
+  }
+  let any = false;
+  for(let i=0;i<coldNames.length;i+=BATCH){
+    const chunk = coldNames.slice(i, i+BATCH).filter(n => !f || n.toLowerCase().includes(f));
+    if(!chunk.length) continue;
+    any = true;
+    const sec = document.createElement("div");
+    sec.className = "day";
+    const doneInDay = chunk.filter(n=>coldDone.has(n)).length;
+    sec.innerHTML = `<h3>Day ${i/BATCH + 1} <span class="c">${doneInDay}/${chunk.length} done</span></h3>`;
+    for(const n of chunk) sec.appendChild(coldRowEl(n, chunk, sec));
+    host.appendChild(sec);
+  }
+  if(!any) host.innerHTML = '<p class="small">No matches.</p>';
+}
+
+function buildColdHtml(){
+  const total = coldNames.length;
+  const label = coldWindow === "all" ? "you've never interacted with" : `you haven't interacted with in ${coldWindow} month${coldWindow==="1"?"":"s"}`;
+  let out = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mutuals you never interact with (${total})</title>
+<style>
+ body{font-family:-apple-system,system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.6;color:#222}
+ h1{font-size:1.3rem} h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}
+ .row{display:flex;align-items:center;gap:10px;padding:5px 0}
+ .row a{text-decoration:none;color:#0064c8} .row a:visited{color:#999}
+ .when{color:#999;font-size:.85rem}
+ input[type=checkbox]{width:18px;height:18px}
+ .note{background:#fff7e6;border:1px solid #ffe0a3;padding:10px 14px;border-radius:8px;font-size:.9rem}
+</style></head><body>
+<h1>Mutuals ${label} (${total})</h1>
+<p class="note">These follow you back, but you never like or comment on their posts. Click a name, then tap <b>Following &rarr; Unfollow</b>. About ${BATCH}/day to stay under Instagram's limits.</p>`;
+  for(let i=0;i<total;i+=BATCH){
+    const day = i/BATCH + 1;
+    const chunk = coldNames.slice(i, i+BATCH);
+    out += `<h2>Day ${day} (${chunk.length} accounts)</h2>`;
+    for(const n of chunk){
+      const t = engAt(n);
+      const when = t ? esc(relTime(t)) : "never interacted";
+      out += `<div class="row"><input type="checkbox"><a href="${igUrl(n)}" target="_blank" rel="noopener">${esc(n)}</a> <span class="when">— ${when}</span></div>`;
+    }
+  }
+  out += "</body></html>";
+  return out;
+}
+function buildColdCsv(){
+  let out = "username,profile_url,last_interaction\n";
+  for(const n of coldNames){
+    const t = engAt(n);
+    const when = t ? new Date(t*1000).toISOString().slice(0,10) : "never";
+    out += `"${n.replace(/"/g,'""')}","${igUrl(n)}","${when}"\n`;
+  }
+  return out;
+}
+
 /* ---------- wiring ---------- */
 $("pickBtn").addEventListener("click", ()=>$("fileInput").click());
 $("drop").addEventListener("click", ()=>$("fileInput").click());
@@ -856,6 +1112,12 @@ drop.addEventListener("drop", e=>handleFiles(e.dataTransfer.files));
 $("dlHtml").addEventListener("click", ()=>download("unfollow_list.html", buildHtml(), "text/html"));
 $("dlCsv").addEventListener("click", ()=>download("not_following_back.csv", buildCsv(), "text/csv"));
 $("dlTxt").addEventListener("click", ()=>download("not_following_back.txt", names.join("\n"), "text/plain"));
+
+$("coldWindow").addEventListener("change", e=>{ coldWindow = e.target.value; renderCold(); });
+$("coldSearch").addEventListener("input", e=>buildColdList(e.target.value));
+$("coldDlHtml").addEventListener("click", ()=>download("mutuals_no_interaction.html", buildColdHtml(), "text/html"));
+$("coldDlCsv").addEventListener("click", ()=>download("mutuals_no_interaction.csv", buildColdCsv(), "text/csv"));
+$("coldDlTxt").addEventListener("click", ()=>download("mutuals_no_interaction.txt", coldNames.join("\n"), "text/plain"));
 
 $("search").addEventListener("input", e=>buildList(e.target.value));
 $("sort").addEventListener("change", e=>{ curSort = e.target.value; recompute(); buildList($("search").value); updateProgress(); });
@@ -1030,19 +1292,36 @@ function loadDemo(){
   // build a synthetic following object so the bot analysis card works
   const demoFollowingObj = { relationships_following: allNotBack.map(u=>({ string_list_data:[{ value:u, timestamp: followTs[u] }] })) };
 
-  // pretend some mutuals + fans for a realistic demo
-  mutualsCount = 190;
+  // pretend some mutuals for a realistic demo
+  const mutualSet = new Set();
+  while(mutualSet.size < 190){
+    const u = adj[Math.floor(rnd()*adj.length)] + sep[Math.floor(rnd()*sep.length)] + noun[Math.floor(rnd()*noun.length)] + Math.floor(rnd()*499);
+    if(!set.has(u)) mutualSet.add(u);
+  }
+  mutualsList = [...mutualSet];
+  mutualsCount = mutualsList.length;
+
+  // synthesize your outbound engagement: some recent, some stale, some never
+  engageTs = {};
+  hasEngagementData = true;
+  mutualsList.forEach(u=>{
+    const r = rnd();
+    if(r < 0.45) engageTs[u.toLowerCase()] = now - Math.floor(rnd()*20*24*3600);          // within ~3 weeks
+    else if(r < 0.70) engageTs[u.toLowerCase()] = now - (40 + Math.floor(rnd()*140))*24*3600; // 1.5–6 months ago
+    // remaining ~30%: never engaged (left undefined)
+  });
+
   const fanSet = new Set();
   while(fanSet.size < 470){
     const u = adj[Math.floor(rnd()*adj.length)] + sep[Math.floor(rnd()*sep.length)] + noun[Math.floor(rnd()*noun.length)] + Math.floor(rnd()*999);
-    if(!set.has(u)) fanSet.add(u);
+    if(!set.has(u) && !mutualSet.has(u)) fanSet.add(u);
   }
   fansList = [...fanSet].sort((a,b)=>a.localeCompare(b));
 
   $("sFollowing").textContent = allNotBack.length + mutualsCount;      // 340 + 190
   $("sFollowers").textContent = mutualsCount + fansList.length;        // 190 + 470
 
-  done = new Set(); kept = new Set();
+  done = new Set(); kept = new Set(); coldDone = new Set();
   buildBotAnalysis(demoFollowingObj);
   render();
   $("demoBanner").classList.remove("hidden");

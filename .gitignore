@@ -1,0 +1,22 @@
+# Instagram access tokens — never commit these
+.ig_token
+*.ig_token
+scripts/.ig_token
+
+# Your downloaded Instagram data (keep it private, out of git)
+connections/
+*/connections/
+instagram-*.zip
+*.zip
+!jszip.min.js
+
+# Script output
+quiet_mutuals.csv
+not_following_back.txt
+not_following_back.csv
+
+# Python / OS / editor noise
+__pycache__/
+*.pyc
+.DS_Store
+*.swp

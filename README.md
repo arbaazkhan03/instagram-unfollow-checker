@@ -20,8 +20,16 @@ and is never uploaded to any server.
 - 🔎 **Search & sort** — filter by username, or sort A→Z, Z→A, most-recently-followed, or oldest first.
 - 🚀 **One-tap open** — jumps straight into the Instagram app on mobile, ready to unfollow.
 - 🤖 **Follow activity check** — flags whether your follows show automated/bot bursts.
+- 😶 **Mutuals you never interact with** — people who follow you back but whose posts you've never liked or commented on, within a window you pick (**1 / 2 / 3 months or all-time**). A separate checklist with its own daily batches and export. Needs your **likes & comments**, so add the whole `.zip`.
 - ⬇️ **Export** your list as HTML (clickable), CSV, or TXT.
 - 🌗 **Light & dark mode.**
+
+> **Note on engagement:** Instagram's download only records *your* likes and
+> comments, never who likes/comments on *you*. So the app measures *your*
+> engagement toward mutuals. To see who *comments on you* (professional accounts
+> only, via the official API), see [`scripts/quiet_mutuals_from_api.py`](scripts/quiet_mutuals_from_api.py)
+> and [`scripts/API_SETUP.md`](scripts/API_SETUP.md). Even the API can't tell you
+> who *liked* your posts — Meta removed that.
 
 ## Two ways to use it
 
@@ -49,6 +57,26 @@ python3 scripts/analyze_follows.py      # (optional) detect bot/automation burst
 python3 scripts/make_html.py            # build a clickable unfollow page
 python3 scripts/update_remaining.py 1 2 # remove day-batches you've finished
 ```
+
+### 3. Who *comments on you* (professional accounts, optional)
+
+Instagram's data export can't tell you who engages with *you* — only what *you*
+did. The one exception is the official API, which exposes **comments** on your
+posts (never likes). If you have a **professional (Business/Creator)** account,
+[`scripts/quiet_mutuals_from_api.py`](scripts/quiet_mutuals_from_api.py) uses a
+read token for your own account to list **mutuals who've never commented on you**
+(or not within N months):
+
+```bash
+export IG_ACCESS_TOKEN='your-token'     # see scripts/API_SETUP.md to get one
+python3 scripts/quiet_mutuals_from_api.py --data /path/to/unzipped/export
+python3 scripts/quiet_mutuals_from_api.py --all      # never commented, ever
+```
+
+Setup (a Meta developer app + token) takes ~10 minutes and needs no App Review
+for your own account — full steps in [`scripts/API_SETUP.md`](scripts/API_SETUP.md).
+Comments are a sparse signal (plenty of real fans only *like*), so treat the
+result as a hint, not proof.
 
 ## How to get your Instagram data (JSON)
 
