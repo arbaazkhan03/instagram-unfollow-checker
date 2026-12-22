@@ -22,6 +22,17 @@
 <meta name="twitter:description" content="Find who doesn't follow you back. No login, no password — runs entirely in your browser.">
 <meta name="twitter:image" content="https://arbaazkhan03.github.io/instagram-unfollow-checker/og-image.png">
 
+<!-- FAQ structured data (helps search engines show these Q&As) -->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"How do I see who unfollowed me on Instagram without an app or password?","acceptedAnswer":{"@type":"Answer","text":"Download your Instagram data in JSON and open it in this tool. It saves a private snapshot on your device and, next time you upload a fresh export, shows exactly who unfollowed you since then. No login, no password, nothing uploaded."}},
+{"@type":"Question","name":"Do you need my Instagram password?","acceptedAnswer":{"@type":"Answer","text":"No. The tool only reads the data file you download from Instagram. You never enter your login anywhere, and any tool that asks for your Instagram password is unsafe."}},
+{"@type":"Question","name":"Where does my data go?","acceptedAnswer":{"@type":"Answer","text":"Nowhere. Everything is processed in your browser on your device. Nothing is uploaded to any server, and it even works offline."}},
+{"@type":"Question","name":"Will I get banned for unfollowing?","acceptedAnswer":{"@type":"Answer","text":"Not if you pace it. Instagram limits rapid actions, so unfollow about 100 to 120 per day. The tool splits your list into safe daily batches."}},
+{"@type":"Question","name":"Is it free?","acceptedAnswer":{"@type":"Answer","text":"Yes, completely free. It runs as a static web page with no accounts and no ads."}}
+]}
+</script>
+
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
@@ -161,6 +172,13 @@
   #faqCard details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--card2)}
   #faqCard summary{cursor:pointer;font-weight:600;font-size:.92rem}
   #faqCard details p{margin:8px 0 2px}
+  .ulist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card2);margin-top:8px}
+  .ulist .frow{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+  .ulist .frow:last-child{border-bottom:0}
+  .ulist a{color:var(--link);text-decoration:none;word-break:break-all}
+  #snapBody details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--card2)}
+  #snapBody summary{cursor:pointer;font-weight:600;font-size:.92rem}
+  #snapBody .stat.hi .n{color:var(--brand2)}
   #fansBox{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card2)}
   #fansBox .frow{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
   #fansBox .frow:last-child{border-bottom:0}
@@ -263,6 +281,12 @@
     <button class="btn secondary" id="shareBtn" type="button" style="margin-top:10px">🔗 Share this tool with friends</button>
     <p class="small" style="margin-top:10px">The HTML download is a clickable page with direct profile links, split into ~<span id="batchLbl">120</span>/day batches.</p>
     <div class="note" style="margin-top:12px"><b>Tip:</b> Log into Instagram in this same browser first. Then tapping a name takes you straight to that profile, ready to tap <b>Following &rarr; Unfollow</b>.</div>
+  </section>
+
+  <!-- WHO UNFOLLOWED ME SINCE LAST TIME -->
+  <section id="snapCard" class="card hidden">
+    <h2>Who unfollowed you since last time</h2>
+    <div id="snapBody"></div>
   </section>
 
   <!-- BOT ANALYSIS -->
@@ -394,6 +418,7 @@ const LS_KEY = "wdfb_progress_v1";
 const LS_KEEP = "wdfb_keep_v1";
 const LS_THEME = "wdfb_theme_v1";
 const LS_COLD_DONE = "wdfb_cold_done_v1";
+const LS_SNAP = "wdfb_snapshot_v1";
 
 const $ = id => document.getElementById(id);
 
@@ -415,6 +440,13 @@ let hasEngagementData = false;    // did the upload actually contain likes/comme
 let coldNames = [];               // current computed cold list (after window + sort)
 let coldDone = new Set();         // usernames marked unfollowed in the cold list
 let coldWindow = "1";             // "1" | "2" | "3" | "all"
+
+// "Who unfollowed me since last time" feature
+let snapshotPrev = null;          // {ts, followers:[...]} from last upload (localStorage)
+let hadSnapshot = false;          // was there a previous snapshot to compare against?
+let unfollowedYou = [];           // were following you last time, not now
+let newFollowers = [];            // follow you now, didn't last time
+let snapAgeDays = null;           // days since the previous snapshot
 
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
@@ -603,6 +635,9 @@ async function handleFiles(fileList){
   for(const o of likeObjs) addLikeEngagement(o);
   for(const o of commentObjs) addCommentEngagement(o);
 
+  // who unfollowed you since your last upload (and refresh the saved baseline)
+  updateSnapshot(followers);
+
   $("sFollowing").textContent = following.size;
   $("sFollowers").textContent = followers.size;
 
@@ -780,6 +815,8 @@ function render(){
   updateProgress();
   buildList("");
   $("search").value = "";
+  renderSnapshot();
+  $("snapCard").classList.remove("hidden");
   if(mutualsList.length > 0){ $("coldCard").classList.remove("hidden"); renderCold(); }
   else $("coldCard").classList.add("hidden");
   window.scrollTo({top:0, behavior:"smooth"});
@@ -1100,6 +1137,82 @@ function buildColdCsv(){
   return out;
 }
 
+/* ---------- "who unfollowed me since last time" ---------- */
+function loadSnapshot(){
+  try{ snapshotPrev = JSON.parse(localStorage.getItem(LS_SNAP) || "null"); }catch{ snapshotPrev = null; }
+}
+function saveSnapshot(followersArr){
+  if(demoMode) return;
+  try{ localStorage.setItem(LS_SNAP, JSON.stringify({ ts: Math.floor(Date.now()/1000), followers: followersArr })); }catch{}
+}
+// compute the delta against the previous snapshot, then store the current one as the new baseline
+function updateSnapshot(followersSet){
+  loadSnapshot();
+  hadSnapshot = !!(snapshotPrev && Array.isArray(snapshotPrev.followers));
+  if(hadSnapshot){
+    const prev = new Set(snapshotPrev.followers);
+    unfollowedYou = [...prev].filter(u => !followersSet.has(u)).sort((a,b)=>a.localeCompare(b));
+    newFollowers  = [...followersSet].filter(u => !prev.has(u)).sort((a,b)=>a.localeCompare(b));
+    snapAgeDays   = Math.max(0, Math.floor((Date.now()/1000 - (snapshotPrev.ts||0))/86400));
+  } else {
+    unfollowedYou = []; newFollowers = []; snapAgeDays = null;
+  }
+  saveSnapshot([...followersSet]);
+}
+
+function snapRows(arr){
+  const cap = 500;
+  let html = "";
+  for(const n of arr.slice(0, cap)){
+    html += `<div class="frow"><a href="${igUrl(n)}" target="_blank" rel="noopener">${esc(n)}</a>`
+         +  `<a class="iconbtn" href="${isMobile?igAppUrl(n):igUrl(n)}" ${isMobile?"":'target="_blank" rel="noopener"'}>Open ↗</a></div>`;
+  }
+  if(arr.length > cap) html += `<p class="small" style="margin:8px 0 0">Showing first ${cap} of ${arr.length}.</p>`;
+  return html || '<p class="small" style="margin:0">None.</p>';
+}
+
+function renderSnapshot(){
+  const body = $("snapBody");
+  if(!hadSnapshot){
+    body.innerHTML = `<div class="info">📌 <b>Baseline saved on this device.</b> This is your first check, so there's nothing to compare yet. Come back with a fresh export in a week or two and you'll see exactly <b>who unfollowed you</b> since today — privately, no login.</div>`
+      + `<div style="margin-top:12px"><button class="btn secondary" id="snapForget" type="button">Forget saved snapshot</button></div>`;
+    wireSnapForget();
+    return;
+  }
+  const since = snapAgeDays === 0 ? "earlier today" : `${snapAgeDays} day${snapAgeDays===1?"":"s"} ago`;
+  let html = `<p class="small">Compared with your last check (${since}), saved only on this device.</p>`;
+  html += `<div class="stats" style="margin-top:4px">`
+        + `<div class="stat hi"><div class="n">${unfollowedYou.length}</div><div class="l">Unfollowed you</div></div>`
+        + `<div class="stat"><div class="n">${newFollowers.length}</div><div class="l">New followers</div></div>`
+        + `</div>`;
+
+  if(unfollowedYou.length === 0 && newFollowers.length === 0){
+    html += `<div class="info" style="margin-top:10px">No change since last time. 🎉</div>`;
+  }
+
+  const stillFollow = new Set(allNotBack);
+  const nStill = unfollowedYou.filter(u => stillFollow.has(u)).length;
+  if(nStill > 0){
+    html += `<div class="note" style="margin-top:10px"><b>${nStill}</b> of the people who unfollowed you ${nStill===1?"is":"are"} still in your following — they're in your unfollow list above.</div>`;
+  }
+
+  if(unfollowedYou.length) html += `<details open><summary>Who unfollowed you (${unfollowedYou.length})</summary><div class="ulist">${snapRows(unfollowedYou)}</div></details>`;
+  if(newFollowers.length)  html += `<details><summary>New followers (${newFollowers.length})</summary><div class="ulist">${snapRows(newFollowers)}</div></details>`;
+
+  html += `<div style="margin-top:12px"><button class="btn secondary" id="snapForget" type="button">Forget saved snapshot</button></div>`;
+  body.innerHTML = html;
+  wireSnapForget();
+}
+function wireSnapForget(){
+  const b = $("snapForget");
+  if(!b) return;
+  b.addEventListener("click", ()=>{
+    try{ localStorage.removeItem(LS_SNAP); }catch{}
+    b.disabled = true; b.textContent = "Snapshot forgotten";
+    toast("Saved snapshot forgotten.");
+  });
+}
+
 /* ---------- wiring ---------- */
 $("pickBtn").addEventListener("click", ()=>$("fileInput").click());
 $("drop").addEventListener("click", ()=>$("fileInput").click());
@@ -1262,7 +1375,8 @@ $("cardDownload").addEventListener("click", ()=>{
 $("cardShare").addEventListener("click", async ()=>{
   if(!cardBlob) return;
   const file = new File([cardBlob], "my-instagram-stats.png", { type: "image/png" });
-  try{ await navigator.share({ files:[file], title:"My Instagram Family" }); }
+  const caption = `Checked who doesn't follow me back — free & private, no password needed. ${SHARE_URL} #instagram #unfollowers #instacleanup`;
+  try{ await navigator.share({ files:[file], title:"My Instagram Family", text: caption }); }
   catch(e){ /* cancelled */ }
 });
 
@@ -1323,6 +1437,13 @@ function loadDemo(){
   $("sFollowers").textContent = mutualsCount + fansList.length;        // 190 + 470
 
   done = new Set(); kept = new Set(); coldDone = new Set();
+
+  // simulate a "since last time" delta (not persisted — demoMode guards saveSnapshot)
+  hadSnapshot = true;
+  snapAgeDays = 9;
+  unfollowedYou = fansList.slice(0, 4);
+  newFollowers  = fansList.slice(4, 13);
+
   buildBotAnalysis(demoFollowingObj);
   render();
   $("demoBanner").classList.remove("hidden");

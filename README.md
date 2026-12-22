@@ -19,6 +19,7 @@ and is never uploaded to any server.
 - 📌 **Keep-list** — mark accounts you follow on purpose (celebs, brands) so they're removed from the list and don't count.
 - 🔎 **Search & sort** — filter by username, or sort A→Z, Z→A, most-recently-followed, or oldest first.
 - 🚀 **One-tap open** — jumps straight into the Instagram app on mobile, ready to unfollow.
+- 👋 **Who unfollowed you since last time** — saves a private snapshot on your device each visit, then shows exactly **who unfollowed you** and who's **new** the next time you upload a fresh export. No login — the thing other apps make you hand over your password for.
 - 🤖 **Follow activity check** — flags whether your follows show automated/bot bursts.
 - 😶 **Mutuals you never interact with** — people who follow you back but whose posts you've never liked or commented on, within a window you pick (**1 / 2 / 3 months or all-time**). A separate checklist with its own daily batches and export. Needs your **likes & comments**, so add the whole `.zip`.
 - ⬇️ **Export** your list as HTML (clickable), CSV, or TXT.
