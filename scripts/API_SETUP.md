@@ -73,7 +73,7 @@ python3 scripts/quiet_mutuals_from_api.py --months 3
 python3 scripts/quiet_mutuals_from_api.py --all     # never commented, ever
 ```
 
-`--data` points at the folder you unzipped from "Download your information"
+`--data` points at the folder you unzipped from "Export your information"
 (the one containing `connections/`). If you put this script inside that folder,
 you can omit `--data`.
 

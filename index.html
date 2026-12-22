@@ -205,9 +205,10 @@
       <summary class="small" style="cursor:pointer">How do I get this file?</summary>
       <ol class="steps">
         <li>Instagram app → <b>Settings and activity</b> → <b>Accounts Center</b></li>
-        <li><b>Your information and permissions</b> → <b>Download your information</b></li>
-        <li>Format: <b>JSON</b> (not HTML), Date range: <b>All time</b>, include <b>Followers and following</b></li>
-        <li>When the email arrives, download the <b>.zip</b> and add it here.</li>
+        <li><b>Your information and permissions</b> → <b>Export your information</b> (older versions call it <b>Download your information</b>)</li>
+        <li><b>Create export</b> → pick your Instagram account → <b>Export to device</b></li>
+        <li>Format: <b>JSON</b> (not HTML), Date range: <b>All time</b>. Include <b>Followers and following</b> (add <b>Likes</b> and <b>Comments</b> too for the “mutuals you never interact with” list)</li>
+        <li>Tap <b>Start export</b>. When the email arrives, download the <b>.zip</b> and add it here.</li>
       </ol>
       <p class="small">You can add the whole <b>.zip</b>, or just <b>following.json</b> and <b>followers_1.json</b> (add all <b>followers_*.json</b> if there are several).</p>
     </details>
@@ -538,7 +539,7 @@ async function handleFiles(fileList){
 
   // Friendly guard: HTML-format export instead of JSON
   if(files.some(f => /\.html?$/i.test(f.name)) && !files.some(f => /\.(json|zip)$/i.test(f.name))){
-    showErr("Those look like <b>HTML</b> files. Please re-download your data in <b>JSON</b> format (Download your information → Format: JSON), then add the .zip or the .json files.");
+    showErr("Those look like <b>HTML</b> files. Please re-download your data in <b>JSON</b> format (Export your information → Format: JSON), then add the .zip or the .json files.");
     return;
   }
 

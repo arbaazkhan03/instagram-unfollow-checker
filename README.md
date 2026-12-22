@@ -81,9 +81,13 @@ result as a hint, not proof.
 ## How to get your Instagram data (JSON)
 
 In the Instagram app: **Settings and activity → Accounts Center → Your
-information and permissions → Download your information.** Choose **JSON**
-format, **All time**, and make sure "Followers and following" is included.
-Instagram emails a download link, usually within a few minutes to a day.
+information and permissions → Export your information** (older versions call it
+**Download your information**) **→ Create export →** pick your account **→
+Export to device.** Choose **JSON** format and **All time**, and include
+**Followers and following** (add **Likes** and **Comments** too if you want the
+"mutuals you never interact with" list). Tap **Start export**; Instagram
+prepares a `.zip` and emails a download link, usually within a few minutes to a
+day.
 
 ## Unfollow safely
 
@@ -129,7 +133,7 @@ liable for any account limits, blocks, or other issues that may result.
 - 📄 [License (MIT)](LICENSE)
 
 **Official Instagram help**
-- [Download your information](https://www.instagram.com/download/request/)
+- [Export your information](https://www.instagram.com/download/request/)
 - [About downloading your data](https://help.instagram.com/181231772500920)
 - [Terms of Use](https://help.instagram.com/581066165581870)
 - [Community Guidelines](https://help.instagram.com/477434105621119)
