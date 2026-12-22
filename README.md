@@ -80,8 +80,9 @@ result as a hint, not proof.
 
 ## How to get your Instagram data (JSON)
 
-In the Instagram app: **Settings and activity → Accounts Center → Your
-information and permissions → Export your information** (older versions call it
+In the Instagram app: **Settings and activity → Accounts Center** (may show as
+**Meta Account**) **→ Your information and permissions → Export your
+information** (older versions call it
 **Download your information**) **→ Create export →** pick your account **→
 Export to device.** Choose **JSON** format and **All time**, and include
 **Followers and following** (add **Likes** and **Comments** too if you want the
